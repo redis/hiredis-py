@@ -278,8 +278,8 @@ redisReplyObjectFunctions hiredis_ObjectFunctions = {
 
 static void Reader_dealloc(hiredis_ReaderObject *self) {
     PyObject_GC_UnTrack(self);
-    // we don't need to free self->encoding as the buffer is managed by Python
-    // https://docs.python.org/3/c-api/arg.html#strings-and-buffers
+    PyMem_Free(self->encoding);
+    PyMem_Free(self->errors);
     redisReaderFree(self->reader);
     Py_CLEAR(self->protocolErrorClass);
     Py_CLEAR(self->replyErrorClass);
@@ -310,8 +310,25 @@ static int _Reader_set_exception(PyObject **target, PyObject *value) {
     return 1;
 }
 
+/* The char* that PyArg_Parse* hands out for "z" points into the str it was
+ * converted from and dies with it, so the Reader has to keep its own copy. */
+static char *_Reader_copy_string(const char *value) {
+    size_t size = strlen(value) + 1;
+    char *copy = PyMem_Malloc(size);
+
+    if (copy == NULL) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+
+    memcpy(copy, value, size);
+    return copy;
+}
+
 static int _Reader_set_encoding(hiredis_ReaderObject *self, char *encoding, char *errors) {
     PyObject *codecs, *result;
+    char *ownedEncoding = NULL;
+    char *ownedErrors = NULL;
 
     if (encoding) {  // validate that the encoding exists, raises LookupError if not
         codecs = PyImport_ImportModule("codecs");
@@ -322,9 +339,6 @@ static int _Reader_set_encoding(hiredis_ReaderObject *self, char *encoding, char
         if (!result)
             return -1;
         Py_DECREF(result);
-        self->encoding = encoding;
-    } else {
-        self->encoding = NULL;
     }
 
     if (errors) {   // validate that the error handler exists, raises LookupError if not
@@ -336,10 +350,27 @@ static int _Reader_set_encoding(hiredis_ReaderObject *self, char *encoding, char
         if (!result)
             return -1;
         Py_DECREF(result);
-        self->errors = errors;
-    } else {
-        self->errors = "strict";
     }
+
+    // both copies are made before either is installed, so a failed call leaves
+    // the Reader on the names it was already decoding with
+    if (encoding) {
+        ownedEncoding = _Reader_copy_string(encoding);
+        if (ownedEncoding == NULL)
+            return -1;
+    }
+
+    // default to "strict" to mimic Python
+    ownedErrors = _Reader_copy_string(errors ? errors : "strict");
+    if (ownedErrors == NULL) {
+        PyMem_Free(ownedEncoding);
+        return -1;
+    }
+
+    PyMem_Free(self->encoding);
+    self->encoding = ownedEncoding;
+    PyMem_Free(self->errors);
+    self->errors = ownedErrors;
 
     return 0;
 }
@@ -383,7 +414,7 @@ static PyObject *Reader_new(PyTypeObject *type, PyObject *args, PyObject *kwds) 
         self->reader->privdata = self;
 
         self->encoding = NULL;
-        self->errors = "strict";  // default to "strict" to mimic Python
+        self->errors = NULL;  // Reader_init installs the "strict" default
         self->notEnoughDataObject = Py_False;
         self->shouldDecode = 1;
         self->protocolErrorClass = HIREDIS_STATE->HiErr_ProtocolError;
