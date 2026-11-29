@@ -312,26 +312,23 @@ static int _Reader_set_exception(PyObject **target, PyObject *value) {
 
 /* The char* that PyArg_Parse* hands out for "z" points into the str it was
  * converted from and dies with it, so the Reader has to keep its own copy. */
-static int _Reader_own_string(char **target, const char *value) {
-    char *copy = NULL;
+static char *_Reader_copy_string(const char *value) {
+    size_t size = strlen(value) + 1;
+    char *copy = PyMem_Malloc(size);
 
-    if (value != NULL) {
-        size_t size = strlen(value) + 1;
-        copy = PyMem_Malloc(size);
-        if (copy == NULL) {
-            PyErr_NoMemory();
-            return -1;
-        }
-        memcpy(copy, value, size);
+    if (copy == NULL) {
+        PyErr_NoMemory();
+        return NULL;
     }
 
-    PyMem_Free(*target);
-    *target = copy;
-    return 0;
+    memcpy(copy, value, size);
+    return copy;
 }
 
 static int _Reader_set_encoding(hiredis_ReaderObject *self, char *encoding, char *errors) {
     PyObject *codecs, *result;
+    char *ownedEncoding = NULL;
+    char *ownedErrors = NULL;
 
     if (encoding) {  // validate that the encoding exists, raises LookupError if not
         codecs = PyImport_ImportModule("codecs");
@@ -344,9 +341,6 @@ static int _Reader_set_encoding(hiredis_ReaderObject *self, char *encoding, char
         Py_DECREF(result);
     }
 
-    if (_Reader_own_string(&self->encoding, encoding) == -1)
-        return -1;
-
     if (errors) {   // validate that the error handler exists, raises LookupError if not
         codecs = PyImport_ImportModule("codecs");
         if (!codecs)
@@ -358,9 +352,25 @@ static int _Reader_set_encoding(hiredis_ReaderObject *self, char *encoding, char
         Py_DECREF(result);
     }
 
+    // both copies are made before either is installed, so a failed call leaves
+    // the Reader on the names it was already decoding with
+    if (encoding) {
+        ownedEncoding = _Reader_copy_string(encoding);
+        if (ownedEncoding == NULL)
+            return -1;
+    }
+
     // default to "strict" to mimic Python
-    if (_Reader_own_string(&self->errors, errors ? errors : "strict") == -1)
+    ownedErrors = _Reader_copy_string(errors ? errors : "strict");
+    if (ownedErrors == NULL) {
+        PyMem_Free(ownedEncoding);
         return -1;
+    }
+
+    PyMem_Free(self->encoding);
+    self->encoding = ownedEncoding;
+    PyMem_Free(self->errors);
+    self->errors = ownedErrors;
 
     return 0;
 }

@@ -312,6 +312,14 @@ def test_set_encoding_invalid_error_handler():
   with pytest.raises(LookupError):
     r.set_encoding(encoding="utf-8", errors="unknown")
 
+def test_failed_set_encoding_keeps_the_previous_encoding():
+  snowman = b"\xe2\x98\x83"
+  r = hiredis.Reader(encoding="utf-8")
+  with pytest.raises(LookupError):
+    r.set_encoding(encoding="latin-1", errors="unknown")
+  r.feed(b"$3\r\n" + snowman + b"\r\n")
+  assert snowman.decode("utf-8") == r.gets()
+
 def test_encoding_name_outlives_the_string_it_came_from():
   snowman = b"\xe2\x98\x83"
   # Built at runtime, so the name is neither interned nor held by a code object
