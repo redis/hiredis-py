@@ -47,6 +47,7 @@ hiredis-py requires **Python 3.10+**.
 
 Make sure Python development headers are available when installing hiredis-py.
 On Ubuntu/Debian systems, install them with `apt-get install python3-dev`.
+On openSUSE systems, install them with `zypper install python3-devel`.
 
 ## Usage
 
