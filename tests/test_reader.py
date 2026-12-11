@@ -99,6 +99,24 @@ def test_faulty_reply_error_class():
   with pytest.raises(ZeroDivisionError):
     r.gets()
 
+def test_faulty_reply_error_class_raising_twice():
+  def make_error(errstr):
+    1 / 0
+
+  r= hiredis.Reader(replyError=make_error)
+  r.feed(b"*3\r\n-err0\r\n-err1\r\n%1\r\n$1\r\nk\r\n$1\r\nv\r\n")
+  with pytest.raises(ZeroDivisionError):
+    r.gets()
+
+def test_faulty_reply_error_class_after_decode_error():
+  def make_error(errstr):
+    1 / 0
+
+  r= hiredis.Reader(encoding="utf-8", replyError=make_error)
+  r.feed(b"*3\r\n$1\r\n\xff\r\n-err\r\n%1\r\n$1\r\nk\r\n$1\r\nv\r\n")
+  with pytest.raises(UnicodeDecodeError):
+    r.gets()
+
 def test_errors_in_nested_multi_bulk(reader):
   reader.feed(b"*2\r\n-err0\r\n-err1\r\n")
 
