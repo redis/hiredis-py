@@ -102,10 +102,19 @@ static void *tryParentize(const redisReadTask *task, PyObject *obj) {
                 } else {
                     /* Pop the temporary item and set proper key and value. */
                     PyObject *last_item = PyObject_CallMethod(parent, "popitem", NULL);
+                    if (last_item == NULL) {
+                        Py_DECREF(obj);
+                        return NULL;
+                    }
+
                     PyObject *last_key = PyTuple_GetItem(last_item, 0);
-                    PyDict_SetItem(parent, last_key, obj);
+                    int res = PyDict_SetItem(parent, last_key, obj);
                     Py_DECREF(last_item);
                     Py_DECREF(obj);
+
+                    if (res == -1) {
+                        return NULL;
+                    }
                 }
                 break;
             default:
@@ -166,6 +175,7 @@ static void *createStringObject(const redisReadTask *task, char *str, size_t len
                         &(self->error.ptraceback));
             obj = Py_None;
             Py_INCREF(obj);
+            PyErr_Clear();
         }
     } else {
         if (task->type == REDIS_REPLY_VERB) {
