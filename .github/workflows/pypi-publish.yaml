@@ -10,8 +10,27 @@ permissions:
 
 jobs:
 
-  release:
+  build_and_package:
     uses: ./.github/workflows/REUSABLE-wheeler.yaml
-    with:
-      release: true
     secrets: inherit
+
+  # Only this job can request an OIDC token, so the jobs that build the
+  # wheels cannot publish them.
+  publish:
+    name: Pypi publish
+    needs: build_and_package
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write  # mandatory for OIDC trusted publishing
+    environment:
+      name: release
+      url: https://pypi.org/project/hiredis/
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v6
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish to Pypi
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
