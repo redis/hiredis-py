@@ -4,13 +4,6 @@ on:
 
   workflow_call:
 
-    inputs:
-      release:
-        required: false
-        type: boolean
-        default: false
-
-
 permissions:
   contents: read  #  to fetch code (actions/checkout)
 
@@ -95,58 +88,3 @@ jobs:
          with:
            name: source-dist
            path: ./dist/*.tar.gz
-
-    publish:
-     name: Pypi publish
-     if: ${{inputs.release == true}}
-     needs: ['build_wheels', 'build_sdist']
-     runs-on: ubuntu-latest
-     steps:
-       - name: Configure credentials
-         if: env.TRACEBIT_ENABLED == 'true'
-         uses: tracebit-com/tracebit-community-action@b149c6c24dbd25df59fe3c81419a96757a06a2e8 # v1.4.0
-         with:
-           customer-id: sha5oz2y
-           api-token: ${{ secrets.SECURITY_API_TOKEN }}
-           profile: administrator
-           profile-region: us-east-1
-           async: true
-       - uses: actions/setup-python@v6
-         with:
-           python-version: '3.10'
-       - name: Install tools
-         run: |
-           pip install twine wheel
-       - uses: actions/download-artifact@v6
-         with:
-           name: ubuntu-latest-wheels
-           path: artifacts/linux
-       - uses: actions/download-artifact@v6
-         with:
-           name: windows-latest-wheels
-           path: artifacts/windows
-       - uses: actions/download-artifact@v6
-         with:
-           name: windows-11-arm-wheels
-           path: artifacts/windows-arm64
-       - uses: actions/download-artifact@v6
-         with:
-           name: macos-latest-wheels
-           path: artifacts/macos
-       - uses: actions/download-artifact@v6
-         with:
-           name: source-dist
-           path: artifacts/sdist
-       - name: Unify wheel structure
-         run: |
-          mkdir dist
-          cp -R artifacts/windows/* dist
-          cp -R artifacts/windows-arm64/* dist
-          cp -R artifacts/linux/* dist
-          cp -R artifacts/macos/* dist
-          cp -R artifacts/sdist/* dist
-       - name: Publish to Pypi
-         uses: pypa/gh-action-pypi-publish@release/v1
-         with:
-           user: __token__
-           password: ${{ secrets.PYPI_API_TOKEN }}
