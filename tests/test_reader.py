@@ -221,6 +221,33 @@ def test_push_notification_releases_backing_list(reader):
   # that allocations elsewhere in the run cannot make this flaky.
   assert live_lists() - before < iterations // 8
 
+@pytest.mark.skipif(platform.python_implementation() != "CPython",
+                    reason="requires CPython reference counting")
+def test_discarded_reader_releases_stored_error():
+  # A decode error is parked on the reader until gets() can report it, so a
+  # reader dropped before the reply completes has to release it. The parked
+  # UnicodeDecodeError carries the undecodable reply along with it.
+  payload = b"*2\r\n$1\r\n\xff\r\n"
+  iterations = 256
+
+  def live_errors():
+    return sum(1 for obj in gc.get_objects() if type(obj) is UnicodeDecodeError)
+
+  gc.collect()
+  before = live_errors()
+
+  for _ in range(iterations):
+    r = hiredis.Reader(encoding="utf-8")
+    r.feed(payload)
+    assert not r.gets()
+    del r
+  gc.collect()
+
+  # Leaking strands exactly one exception per discarded reader, so the bug
+  # reads as a delta of 256 where a fixed build measures 0. The bound is left
+  # far above 0 only so that allocations elsewhere cannot make this flaky.
+  assert live_errors() - before < iterations // 8
+
 def test_verbatim_string(reader):
   value = b"text"
   reader.feed(b"=8\r\ntxt:%s\r\n" % value)
